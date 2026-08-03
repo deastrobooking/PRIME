@@ -165,7 +165,8 @@ context where available.
 
 Classification is intentionally conservative. Identity conversions are
 `register_only`, explicit shared-memory boundaries are `shared_memory`, and
-distributed layout changes remain `unknown`. TTGIR alone cannot reliably prove
+tensor-memory operations remain unclassified while distributed layout changes
+remain `unknown`. TTGIR alone cannot reliably prove
 whether lowering will choose register moves, warp shuffles, shared memory, or
 a mixture; that requires a later lowering/counter correlation layer.
 

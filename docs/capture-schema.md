@@ -21,8 +21,8 @@ Unknown schema versions are rejected rather than guessed.
 Metadata identifies the artifact and environment:
 
 - `capture_id`: caller-assigned identity for the capture.
-- `timestamp`: capture time in an ISO-8601 representation.
-- `source`: adapter that produced the capture, such as `mlir-text` or `triton-plugin`.
+- `timestamp`: capture time in an RFC 3339 representation with a UTC offset.
+- `source`: adapter or artifact label that produced the capture.
 - `compiler` and `compiler_version`: compiler identity.
 - `target`: architecture or target description.
 - `kernel`: kernel or module entry point.
@@ -31,9 +31,11 @@ Metadata identifies the artifact and environment:
 
 ## Layout facts
 
-Each fact contains a deterministic `fact_id`, kind, operation name, stable occurrence ordinal,
-optional source location, SSA operands/results, parsed input and result tensor types, operation
-attributes, estimated bytes, and an optional conversion classification.
+Each fact contains a deterministic, artifact-scoped `fact_id`, kind, operation name, traversal
+ordinal, normalized source location, SSA operands/results, parsed input and result tensor types,
+operation attributes, estimated bytes, and an optional classification. The location object is
+required; its `file` field is nullable and its line and column are always positive. Collectors use
+an artifact position or `1:1` when no source mapping exists.
 
 Supported fact kinds in 1.0.0 are:
 
@@ -43,12 +45,15 @@ Supported fact kinds in 1.0.0 are:
 - `dot`
 - `reduction`
 
-Tensor shapes may contain dynamic dimensions. `estimated_bytes` is absent when the size cannot be
+The type records cover ranked tensors and Triton memory/tensor descriptors. Shapes may contain
+dynamic dimensions, `raw` retains the complete syntax, and `encoding` retains all layout and memory
+space parameters after the element type. `estimated_bytes` is `null` when the size cannot be
 computed safely from known dimensions and dtype width.
 
-Conversion classification is deliberately conservative: `register_only`, `warp_shuffle`,
-`shared_memory`, `unknown`, or absent when it does not apply. A text extractor will ordinarily emit
-`unknown`; the native observer may use parsed layout semantics to make a stronger classification.
+Classification is deliberately conservative: `register_only`, `warp_shuffle`, `shared_memory`,
+`unknown`, or `null` when it does not apply or cannot be described safely. The native observer may
+use parsed layout semantics to make a stronger classification, but tensor memory is not labeled as
+shared memory.
 
 ## Metrics
 
@@ -58,6 +63,17 @@ The last field permits source-aware measurements while allowing kernel- or captu
 PRIME does not silently rename vendor metrics. A future normalization adapter may attach semantic
 aliases while retaining the raw name and provenance.
 
+## Comparison preconditions
+
+PRIME compares compiler versions but refuses captures whose `compiler`, `target`, `kernel`, or
+`stage` differ. Facts are matched by source location and semantic fingerprint; multiple lowered
+facts may legitimately share a source location. Capture-local SSA names, artifact-only line shifts,
+and global ordinal shifts do not by themselves constitute semantic changes.
+
+Fact-scoped metrics use the fact's semantic fingerprint plus an occurrence index. If a fact's
+semantics change, its metric is conservatively reported as removed/added instead of being assigned
+to a potentially unrelated fact.
+
 ## Compatibility policy
 
 - Additive optional fields require a minor schema version.
@@ -65,4 +81,3 @@ aliases while retaining the raw name and provenance.
 - Readers reject unsupported major versions.
 - Native plugins and Python releases must include a compatibility fixture in CI before claiming
   support for the same schema version.
-

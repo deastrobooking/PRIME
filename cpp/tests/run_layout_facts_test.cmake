@@ -12,7 +12,7 @@ endif()
 execute_process(
   COMMAND "${CMAKE_COMMAND}" -E env ${_environment}
           "${TRITON_OPT}" "${INPUT}"
-          "--prime-layout-facts=output=${REPORT} stage=ttgir timestamp=2026-08-03T00:00:00Z"
+          "--prime-layout-facts=output=${REPORT} stage=ttgir timestamp=2026-08-03T00:00:00Z artifact-hash=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
           -o "${IR_OUTPUT}"
   RESULT_VARIABLE _result
   OUTPUT_VARIABLE _stdout
@@ -50,21 +50,16 @@ if(NOT _operation STREQUAL "ttg.convert_layout" OR
   message(FATAL_ERROR "Unexpected LayoutFacts report:\n${_json}")
 endif()
 string(JSON _artifact_hash GET "${_json}" metadata artifact_hash)
-string(LENGTH "${_artifact_hash}" _hash_length)
-if(NOT _hash_length EQUAL 64)
-  message(FATAL_ERROR "artifact_hash is not a SHA-256: ${_artifact_hash}")
+if(NOT _artifact_hash STREQUAL
+   "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+  message(FATAL_ERROR "Unexpected artifact_hash: ${_artifact_hash}")
 endif()
 string(JSON _capture_id GET "${_json}" metadata capture_id)
 string(JSON _fact_id GET "${_json}" facts 0 fact_id)
-string(LENGTH "${_capture_id}" _capture_id_length)
-string(LENGTH "${_fact_id}" _fact_id_length)
-string(SUBSTRING "${_capture_id}" 0 8 _capture_prefix)
-string(SUBSTRING "${_fact_id}" 0 5 _fact_prefix)
-if(NOT _capture_id_length EQUAL 32 OR
-   NOT _capture_prefix STREQUAL "capture-" OR
-   NOT _fact_id_length EQUAL 29 OR NOT _fact_prefix STREQUAL "fact-")
+if(NOT _capture_id STREQUAL "capture-5956b8d6de678a10f885e62c" OR
+   NOT _fact_id STREQUAL "fact-2fab9a6af1874af34d6476be")
   message(FATAL_ERROR
-    "IDs do not follow PRIME conventions: ${_capture_id}, ${_fact_id}")
+    "IDs do not match PRIME canonical hashing: ${_capture_id}, ${_fact_id}")
 endif()
 
 # The pass must fail before writing a schema-invalid capture. This exercises

@@ -58,9 +58,14 @@ replay kernels and materially perturb execution.
 ## Comparison model
 
 PRIME performs structural comparison rather than relying on ephemeral MLIR object identities.
-Facts receive deterministic fingerprints derived from semantic fields and stable occurrence
-indices. Reports distinguish added, removed, and changed facts, then present metric deltas without
-claiming that correlation proves causation.
+Facts receive deterministic fingerprints derived from semantic fields; capture-local IDs, SSA
+names, artifact positions, and global traversal ordinals are retained as provenance but excluded
+from semantic fingerprints. Raw type spellings and insignificant MLIR printer whitespace are also
+normalized while the complete printed evidence remains in each capture. Exact fingerprints are
+aligned before remaining same-source facts are
+paired. Reports distinguish added, removed, and changed facts, then present metric deltas without
+claiming that correlation proves causation. Compiler, target, kernel, and stage must match before a
+comparison is allowed.
 
 ## Initial non-goals
 
@@ -76,4 +81,3 @@ claiming that correlation proves causation.
 2. Add controlled compiler-version regression experiments.
 3. Add one narrow, correctness-checked recommendation.
 4. Add a ROCm adapter or distributed causal tracing, based on demonstrated demand.
-

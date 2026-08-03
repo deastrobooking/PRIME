@@ -15,7 +15,6 @@ from prime_obs.serialization import (
     load_capture,
 )
 
-
 FIXTURES = Path(__file__).parent / "fixtures"
 
 

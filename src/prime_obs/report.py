@@ -7,7 +7,7 @@ receive text.  File handling and exit-code policy belong to :mod:`prime_obs.cli`
 from __future__ import annotations
 
 import json
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence, Union
 
 from .analysis import (
     CaptureDiff,
@@ -18,7 +18,6 @@ from .analysis import (
     ValidationIssue,
 )
 from .models import Capture, LayoutFact
-
 
 REPORT_VERSION = "1.0.0"
 
@@ -140,13 +139,17 @@ def render_diff_json(diff: CaptureDiff, *, pretty: bool = True) -> str:
     ) + "\n"
 
 
-def _format_number(value: float) -> str:
+def _format_number(value: Union[int, float]) -> str:
+    if isinstance(value, int):
+        return str(value)
     if value == 0.0:
         return "0"
     return "{:.12g}".format(value)
 
 
-def _format_signed(value: float) -> str:
+def _format_signed(value: Union[int, float]) -> str:
+    if isinstance(value, int):
+        return "0" if value == 0 else "{:+d}".format(value)
     if value == 0.0:
         return "0"
     return "{:+.12g}".format(value)
@@ -182,17 +185,17 @@ def _render_metric(delta: MetricDelta) -> str:
     name = delta.identity.display_name()
     if delta.baseline is None and delta.candidate is not None:
         return "  {} {}: {}".format(
-            marker, name, _format_number(float(delta.candidate.value))
+            marker, name, _format_number(delta.candidate.value)
         )
     if delta.candidate is None and delta.baseline is not None:
         return "  {} {}: {}".format(
-            marker, name, _format_number(float(delta.baseline.value))
+            marker, name, _format_number(delta.baseline.value)
         )
     if delta.baseline is None or delta.candidate is None:
         return "  {} {}: <unavailable>".format(marker, name)
 
-    baseline_value = _format_number(float(delta.baseline.value))
-    candidate_value = _format_number(float(delta.candidate.value))
+    baseline_value = _format_number(delta.baseline.value)
+    candidate_value = _format_number(delta.candidate.value)
     absolute = (
         "n/a"
         if delta.absolute_delta is None

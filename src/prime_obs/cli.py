@@ -8,7 +8,7 @@ import re
 import sys
 from enum import IntEnum
 from pathlib import Path
-from typing import Optional, Sequence, TextIO, Tuple, Union
+from typing import NoReturn, Optional, Sequence, TextIO, Tuple, Union
 
 from .analysis import compare_captures, validate_capture
 from .errors import PrimeObsError, SerializationError
@@ -23,7 +23,6 @@ from .report import (
     render_validation_text,
 )
 from .serialization import capture_from_json, capture_to_json, dump_capture, load_capture
-
 
 PROGRAM = "prime-obs"
 VERSION = "0.1.0"
@@ -43,7 +42,7 @@ class CLIUsageError(PrimeObsError, ValueError):
 
 
 class _ArgumentParser(argparse.ArgumentParser):
-    def error(self, message: str) -> None:
+    def error(self, message: str) -> NoReturn:
         raise CLIUsageError(message)
 
 
@@ -79,7 +78,7 @@ def _parse_metric(value: str) -> Metric:
         raise argparse.ArgumentTypeError(
             "metric value {!r} is not numeric".format(number_text)
         ) from exc
-    if not math.isfinite(float(numeric_value)):
+    if isinstance(numeric_value, float) and not math.isfinite(numeric_value):
         raise argparse.ArgumentTypeError("metric value must be finite")
 
     try:
@@ -195,7 +194,8 @@ def build_parser() -> argparse.ArgumentParser:
 def _read_text(path: str, stdin: TextIO) -> str:
     if path == "-":
         return stdin.read()
-    return Path(path).read_text(encoding="utf-8")
+    with Path(path).open("r", encoding="utf-8", newline="") as stream:
+        return stream.read()
 
 
 def _read_capture(path: str, stdin: TextIO) -> Capture:

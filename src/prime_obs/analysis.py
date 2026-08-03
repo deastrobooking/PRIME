@@ -12,7 +12,17 @@ import math
 from collections import defaultdict
 from dataclasses import dataclass
 from enum import Enum
-from typing import DefaultDict, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import (
+    DefaultDict,
+    Dict,
+    Iterable,
+    List,
+    Mapping,
+    Optional,
+    Sequence,
+    Tuple,
+    Union,
+)
 
 from .errors import PrimeObsError
 from .models import SCHEMA_VERSION, Capture, LayoutFact, Metric
@@ -126,7 +136,7 @@ class MetricDelta:
     kind: ChangeKind
     baseline: Optional[Metric]
     candidate: Optional[Metric]
-    absolute_delta: Optional[float]
+    absolute_delta: Optional[Union[int, float]]
     percent_delta: Optional[float]
 
 
@@ -178,26 +188,20 @@ def _canonical_json(value: object) -> str:
     )
 
 
-def _fact_sort_key(fact: LayoutFact) -> Tuple[str, str]:
-    return (fact.identity_key(), fact.fingerprint())
+def _fact_sort_key(fact: LayoutFact) -> Tuple[str, int, str]:
+    return (fact.identity_key(), fact.ordinal, fact.fingerprint())
 
 
 def _fact_comparison_payload(fact: LayoutFact) -> Dict[str, object]:
     """Return fields that carry revision-comparison semantics.
 
-    Raw SSA names are valuable evidence in a capture but are capture-local and
-    cascade after an insertion.  A resolved source location similarly supersedes
-    the extractor occurrence ordinal.  This mirrors ``LayoutFact.fingerprint``
-    while retaining a decoded payload for leaf-level reporting.
+    Raw SSA names and provenance remain in the capture, but they are excluded
+    here because an unrelated insertion can renumber or reposition later facts.
+    This mirrors ``LayoutFact.fingerprint`` while retaining a decoded payload
+    for leaf-level reporting.
     """
 
-    payload: Dict[str, object] = dict(fact.to_dict())
-    payload.pop("fact_id", None)
-    payload.pop("results", None)
-    payload.pop("operands", None)
-    if fact.location.file is not None:
-        payload.pop("ordinal", None)
-    return payload
+    return dict(fact.semantic_payload())
 
 
 def _group_facts(facts: Iterable[LayoutFact]) -> Mapping[str, List[LayoutFact]]:
@@ -361,7 +365,18 @@ def _index_metrics(
     facts: Iterable[LayoutFact],
     capture_name: str,
 ) -> Dict[MetricIdentity, Metric]:
-    fact_identities = {fact.fact_id: fact.identity_key() for fact in facts}
+    ordered_facts = sorted(facts, key=_fact_sort_key)
+    occurrences: DefaultDict[Tuple[str, str], int] = defaultdict(int)
+    fact_identities: Dict[str, str] = {}
+    for fact in ordered_facts:
+        base_identity = fact.identity_key()
+        fingerprint = fact.fingerprint()
+        occurrence_key = (base_identity, fingerprint)
+        occurrence = occurrences[occurrence_key]
+        occurrences[occurrence_key] += 1
+        fact_identities[fact.fact_id] = "{}|semantic:{}|occurrence:{}".format(
+            base_identity, fingerprint[:24], occurrence
+        )
     indexed: Dict[MetricIdentity, Metric] = {}
     for metric in metrics:
         identity = _metric_identity(metric, fact_identities)
@@ -394,14 +409,23 @@ def _compare_metrics(baseline: Capture, candidate: Capture) -> Tuple[MetricDelta
             absolute_delta = None
             percent_delta = None
         else:
-            baseline_value = float(baseline_metric.value)
-            candidate_value = float(candidate_metric.value)
-            absolute_delta = candidate_value - baseline_value
-            percent_delta = (
-                None
-                if baseline_value == 0.0
-                else (absolute_delta / baseline_value) * 100.0
-            )
+            baseline_value = baseline_metric.value
+            candidate_value = candidate_metric.value
+            try:
+                absolute_delta = candidate_value - baseline_value
+            except OverflowError:
+                absolute_delta = None
+            if isinstance(absolute_delta, float) and not math.isfinite(absolute_delta):
+                absolute_delta = None
+            if baseline_value == 0 or absolute_delta is None:
+                percent_delta = None
+            else:
+                try:
+                    percent_delta = (absolute_delta / baseline_value) * 100.0
+                except OverflowError:
+                    percent_delta = None
+                if percent_delta is not None and not math.isfinite(percent_delta):
+                    percent_delta = None
             kind = (
                 ChangeKind.UNCHANGED
                 if candidate_value == baseline_value
@@ -428,6 +452,21 @@ def compare_captures(baseline: Capture, candidate: Capture) -> CaptureDiff:
     are reported as changes.  This makes duplicate input resilient while keeping
     results independent of capture order.
     """
+
+    compatibility_fields = ("compiler", "target", "kernel", "stage")
+    mismatches = [
+        "{}={!r} vs {!r}".format(
+            field,
+            getattr(baseline.metadata, field),
+            getattr(candidate.metadata, field),
+        )
+        for field in compatibility_fields
+        if getattr(baseline.metadata, field) != getattr(candidate.metadata, field)
+    ]
+    if mismatches:
+        raise ComparisonError(
+            "captures are not comparable: {}".format(", ".join(mismatches))
+        )
 
     baseline_groups = _group_facts(baseline.facts)
     candidate_groups = _group_facts(candidate.facts)
@@ -489,21 +528,7 @@ def validate_capture(capture: Capture) -> Tuple[ValidationIssue, ...]:
         )
 
     known_fact_ids = {fact.fact_id for fact in capture.facts}
-    seen_identities: Dict[str, int] = {}
     for index, fact in enumerate(capture.facts):
-        identity = fact.identity_key()
-        if identity in seen_identities:
-            issues.append(
-                ValidationIssue(
-                    path="$.facts[{}]".format(index),
-                    code="duplicate_fact_identity",
-                    message="semantic identity duplicates $.facts[{}]".format(
-                        seen_identities[identity]
-                    ),
-                )
-            )
-        else:
-            seen_identities[identity] = index
         if fact.estimated_bytes is not None and fact.estimated_bytes < 0:
             issues.append(
                 ValidationIssue(
@@ -528,7 +553,7 @@ def validate_capture(capture: Capture) -> Tuple[ValidationIssue, ...]:
             )
         else:
             seen_metrics[identity] = index
-        if not math.isfinite(float(metric.value)):
+        if isinstance(metric.value, float) and not math.isfinite(metric.value):
             issues.append(
                 ValidationIssue(
                     path="$.metrics[{}].value".format(index),

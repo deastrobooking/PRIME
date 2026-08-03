@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import unittest
 from io import StringIO
@@ -7,7 +8,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from prime_obs.cli import ExitCode, main
-
 
 FIXTURES = Path(__file__).parent / "fixtures"
 TIMESTAMP = "2026-08-03T16:00:00Z"
@@ -141,6 +141,49 @@ class CliTests(unittest.TestCase):
 
         self.assertEqual(status, ExitCode.USAGE)
         self.assertIn("cannot both read from standard input", errors.getvalue())
+
+    def test_extract_preserves_large_integer_metric(self) -> None:
+        output = StringIO()
+        value = 10**400
+
+        status = main(
+            [
+                "extract",
+                str(FIXTURES / "layout_baseline.mlir"),
+                "--timestamp",
+                TIMESTAMP,
+                "--metric",
+                "instructions={}".format(value),
+                "--compact",
+            ],
+            stdout=output,
+            stderr=StringIO(),
+        )
+
+        self.assertEqual(status, ExitCode.OK)
+        self.assertEqual(json.loads(output.getvalue())["metrics"][0]["value"], value)
+
+    def test_extract_hashes_crlf_artifact_bytes_without_newline_translation(self) -> None:
+        raw = (
+            b"%0 = ttg.convert_layout %arg0 : "
+            b"tensor<4xf32, #a> -> tensor<4xf32, #b>\r\n"
+        )
+        with TemporaryDirectory() as directory:
+            source = Path(directory) / "kernel.mlir"
+            source.write_bytes(raw)
+            output = StringIO()
+
+            status = main(
+                ["extract", str(source), "--timestamp", TIMESTAMP, "--compact"],
+                stdout=output,
+                stderr=StringIO(),
+            )
+
+        self.assertEqual(status, ExitCode.OK)
+        self.assertEqual(
+            json.loads(output.getvalue())["metadata"]["artifact_hash"],
+            hashlib.sha256(raw).hexdigest(),
+        )
 
 
 if __name__ == "__main__":

@@ -14,7 +14,6 @@ from typing import Any, Dict, Mapping, Optional, Sequence, Tuple, Union
 
 from .errors import ValidationError
 
-
 SCHEMA_VERSION = "1.0.0"
 
 FACT_KINDS = frozenset(
@@ -28,6 +27,12 @@ JsonScalar = Union[None, bool, int, float, str]
 JsonValue = Union[JsonScalar, Sequence["JsonValue"], Mapping[str, "JsonValue"]]
 
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+_RFC3339_RE = re.compile(
+    r"^(?P<year>[0-9]{4})-(?P<month>[0-9]{2})-(?P<day>[0-9]{2})"
+    r"T(?P<hour>[0-9]{2}):(?P<minute>[0-9]{2}):(?P<second>[0-9]{2})"
+    r"(?:\.(?P<fraction>[0-9]+))?"
+    r"(?P<zone>Z|[+-][0-9]{2}:[0-9]{2})$"
+)
 
 
 def _require_string(value: object, *, path: str, allow_empty: bool = False) -> str:
@@ -99,6 +104,29 @@ def stable_fingerprint(value: Any) -> str:
     return hashlib.sha256(canonical_json(value).encode("utf-8")).hexdigest()
 
 
+def _normalize_mlir_fragment(value: str) -> str:
+    """Remove insignificant whitespace while preserving quoted string data."""
+
+    output = []
+    in_string = False
+    escaped = False
+    for character in value.strip():
+        if in_string:
+            output.append(character)
+            if escaped:
+                escaped = False
+            elif character == "\\":
+                escaped = True
+            elif character == '"':
+                in_string = False
+        elif character == '"':
+            output.append(character)
+            in_string = True
+        elif not character.isspace():
+            output.append(character)
+    return "".join(output)
+
+
 def artifact_hash(source: Union[str, bytes]) -> str:
     """Return the SHA-256 digest of an artifact's exact bytes.
 
@@ -123,13 +151,37 @@ def utc_now_rfc3339() -> str:
 
 
 def _validate_rfc3339(value: str, *, path: str) -> None:
-    candidate = value[:-1] + "+00:00" if value.endswith("Z") else value
+    match = _RFC3339_RE.fullmatch(value)
+    if match is None:
+        raise ValidationError("expected an RFC 3339 timestamp", path=path)
+    components = {
+        name: int(match.group(name))
+        for name in ("year", "month", "day", "hour", "minute", "second")
+    }
+    if (
+        components["year"] == 0
+        or components["hour"] > 23
+        or components["minute"] > 59
+        or components["second"] > 60
+    ):
+        raise ValidationError("expected an RFC 3339 timestamp", path=path)
+    zone = match.group("zone")
+    if zone != "Z":
+        offset_hour, offset_minute = (int(part) for part in zone[1:].split(":"))
+        if offset_hour > 23 or offset_minute > 59:
+            raise ValidationError("expected an RFC 3339 timestamp", path=path)
     try:
-        parsed = datetime.fromisoformat(candidate)
+        # Clamp the RFC-permitted leap second only for calendar validation.
+        datetime(
+            components["year"],
+            components["month"],
+            components["day"],
+            components["hour"],
+            components["minute"],
+            min(components["second"], 59),
+        )
     except ValueError as exc:
         raise ValidationError("expected an RFC 3339 timestamp", path=path) from exc
-    if parsed.tzinfo is None or parsed.utcoffset() is None:
-        raise ValidationError("timestamp must include a UTC offset", path=path)
 
 
 @dataclass(frozen=True)
@@ -152,10 +204,12 @@ class SourceLocation:
 
 @dataclass(frozen=True)
 class TensorType:
-    """A small, lossless view of a ranked MLIR tensor type.
+    """A small, lossless view of a ranked MLIR shaped type.
 
     ``raw`` retains syntax that the bounded text parser does not interpret.
-    Dynamic dimensions are represented by ``None`` in ``shape``.
+    Dynamic dimensions are represented by ``None`` in ``shape``. The initial
+    schema uses this record for tensors, memory descriptors, and tensor
+    descriptors so layout-bearing types share one comparison representation.
     """
 
     raw: str
@@ -197,6 +251,21 @@ class TensorType:
             "shape": list(self.shape),
             "dtype": self.dtype,
             "encoding": self.encoding,
+        }
+
+    def semantic_payload(self) -> Dict[str, Any]:
+        """Return normalized shaped-type semantics for revision comparison."""
+
+        constructor, separator, _ = self.raw.partition("<")
+        return {
+            "constructor": constructor.strip() if separator else "unknown",
+            "shape": list(self.shape),
+            "dtype": _normalize_mlir_fragment(self.dtype),
+            "encoding": (
+                None
+                if self.encoding is None
+                else _normalize_mlir_fragment(self.encoding)
+            ),
         }
 
 
@@ -322,7 +391,12 @@ class LayoutFact:
             )
 
     def identity_key(self) -> str:
-        """Return a revision-comparison key that excludes measured details."""
+        """Return a coarse revision-comparison key.
+
+        Several lowered operations may legitimately share this key. The
+        comparator groups them and performs deterministic occurrence matching;
+        callers must not assume this value is unique within a capture.
+        """
 
         location = self.location
         if location.file is not None:
@@ -330,27 +404,38 @@ class LayoutFact:
                 f"{self.kind}|{self.operation}|"
                 f"{location.file}:{location.line}:{location.column}"
             )
-        # Text-only locations identify the MLIR artifact, not the original
-        # source.  In that case an ordinal is more stable than an MLIR line
-        # number when formatting changes.
-        return f"{self.kind}|{self.operation}|ordinal:{self.ordinal}"
+        # Artifact-only line numbers and global ordinals both move when an
+        # unrelated operation is inserted. Group by operation here and let the
+        # comparator align exact semantic fingerprints first.
+        return f"{self.kind}|{self.operation}|<artifact>"
+
+    def semantic_payload(self) -> Dict[str, Any]:
+        """Return fields that describe behavior, excluding local SSA names."""
+
+        return {
+            "kind": self.kind,
+            "operation": self.operation,
+            "operand_count": len(self.operands),
+            "result_count": len(self.results),
+            "input_types": [value.semantic_payload() for value in self.input_types],
+            "result_types": [value.semantic_payload() for value in self.result_types],
+            "attributes": {
+                attribute.name: _normalize_mlir_fragment(attribute.value)
+                for attribute in self.attributes
+            },
+            "estimated_bytes": self.estimated_bytes,
+            "classification": self.classification,
+        }
 
     def fingerprint(self) -> str:
         """Return a semantic digest suitable for cross-revision comparison.
 
-        Capture-local SSA names are deliberately excluded: inserting an
-        unrelated operation can renumber every later SSA value without changing
-        their behavior.  A resolved source location also makes the global
-        ordinal redundant; text-only facts retain it as their fallback identity.
+        Capture-local IDs, SSA names, source positions, and global ordinals are
+        deliberately excluded: inserting an unrelated operation can change all
+        of them without changing behavior.
         """
 
-        value = self.to_dict()
-        value.pop("fact_id")
-        value.pop("results")
-        value.pop("operands")
-        if self.location.file is not None:
-            value.pop("ordinal")
-        return stable_fingerprint(value)
+        return stable_fingerprint(self.semantic_payload())
 
     def to_dict(self) -> Dict[str, Any]:
         # Kept local to avoid making the model module depend on JSON decoding.
@@ -388,7 +473,7 @@ class Metric:
                 "expected an integer or floating-point number",
                 path="$.metric.value",
             )
-        if not math.isfinite(float(self.value)):
+        if isinstance(self.value, float) and not math.isfinite(self.value):
             raise ValidationError("must be finite", path="$.metric.value")
         if self.unit is not None:
             _require_string(self.unit, path="$.metric.unit")

@@ -1,0 +1,53 @@
+{
+  "facts": [
+    {
+      "attributes": {
+        "prime.ir_location": "loc(\"fixture.py\":10:5)",
+        "prime.source_encoding": "#blocked0",
+        "prime.target_encoding": "#blocked1"
+      },
+      "classification": "unknown",
+      "estimated_bytes": 1024,
+      "fact_id": "fact-2fab9a6af1874af34d6476be",
+      "input_types": [
+        {
+          "dtype": "f32",
+          "encoding": "#blocked0",
+          "raw": "tensor<16x16xf32, #blocked0>",
+          "shape": [16, 16]
+        }
+      ],
+      "kind": "layout_conversion",
+      "location": {
+        "column": 5,
+        "file": "fixture.py",
+        "line": 10
+      },
+      "operands": ["%arg0"],
+      "operation": "ttg.convert_layout",
+      "ordinal": 0,
+      "result_types": [
+        {
+          "dtype": "f32",
+          "encoding": "#blocked1",
+          "raw": "tensor<16x16xf32, #blocked1>",
+          "shape": [16, 16]
+        }
+      ],
+      "results": ["%0"]
+    }
+  ],
+  "metadata": {
+    "artifact_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "capture_id": "capture-5956b8d6de678a10f885e62c",
+    "compiler": "triton",
+    "compiler_version": "3.7.0",
+    "kernel": "layout_fixture",
+    "source": "prime_triton_plugin",
+    "stage": "ttgir",
+    "target": "cuda:80",
+    "timestamp": "2026-08-03T00:00:00Z"
+  },
+  "metrics": [],
+  "schema_version": "1.0.0"
+}

@@ -6,22 +6,21 @@ import json
 import math
 import os
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union, cast
 
 from .errors import SerializationError, ValidationError
 from .models import (
+    SCHEMA_VERSION,
     Attribute,
     Capture,
     CaptureMetadata,
     LayoutFact,
     Metric,
-    SCHEMA_VERSION,
     SourceLocation,
     TensorType,
 )
 
-
-PathLike = Union[str, os.PathLike]
+PathLike = Union[str, os.PathLike[str]]
 
 
 class _DuplicateKeyError(ValueError):
@@ -51,7 +50,7 @@ def _expect_object(value: Any, *, path: str) -> Mapping[str, Any]:
     for key in value:
         if not isinstance(key, str):
             raise ValidationError("object keys must be strings", path=path)
-    return value
+    return cast(Mapping[str, Any], value)
 
 
 def _expect_exact_keys(
@@ -72,7 +71,7 @@ def _expect_exact_keys(
 def _expect_array(value: Any, *, path: str) -> Sequence[Any]:
     if not isinstance(value, (list, tuple)):
         raise ValidationError("expected an array", path=path)
-    return value
+    return cast(Sequence[Any], value)
 
 
 def _expect_string(value: Any, *, path: str) -> str:
@@ -90,7 +89,7 @@ def _expect_nullable_string(value: Any, *, path: str) -> Optional[str]:
 def _expect_integer(value: Any, *, path: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         raise ValidationError("expected an integer", path=path)
-    return value
+    return cast(int, value)
 
 
 def _expect_nullable_integer(value: Any, *, path: str) -> Optional[int]:
@@ -102,9 +101,9 @@ def _expect_nullable_integer(value: Any, *, path: str) -> Optional[int]:
 def _expect_number(value: Any, *, path: str) -> Union[int, float]:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValidationError("expected a number", path=path)
-    if not math.isfinite(float(value)):
+    if isinstance(value, float) and not math.isfinite(value):
         raise ValidationError("number must be finite", path=path)
-    return value
+    return cast(Union[int, float], value)
 
 
 def source_location_to_dict(value: SourceLocation) -> Dict[str, Any]:

@@ -38,10 +38,28 @@ To exercise the repository without installing it:
 
 ```bash
 make check
+make demo
 ```
 
-See `prime-obs extract --help`, `prime-obs validate --help`, and `prime-obs diff --help` for the
-capture workflow. The repository includes paired reduced TTGIR fixtures under `tests/fixtures/`.
+`make demo` extracts the paired reduced TTGIR fixtures, attaches example kernel durations, and
+prints the baseline/candidate diagnosis. Generated captures are written under `artifacts/demo/`.
+
+The equivalent workflow for your own artifacts is:
+
+```bash
+prime-obs extract baseline.ttgir -o baseline.prime.json \
+  --compiler-version 3.7.0 --target cuda:80 --kernel my_kernel \
+  --metric kernel.duration_ns=1000:ns
+prime-obs extract candidate.ttgir -o candidate.prime.json \
+  --compiler-version 3.7.0 --target cuda:80 --kernel my_kernel \
+  --metric kernel.duration_ns=1250:ns
+prime-obs validate baseline.prime.json
+prime-obs diff baseline.prime.json candidate.prime.json
+```
+
+`diff` returns status 1 when a difference is found; pass `--exit-zero` when generating a report
+without using differences as a CI gate. See each subcommand's `--help` for all metadata fields and
+JSON output modes.
 
 ## Project structure
 
@@ -66,4 +84,3 @@ automatic recommendations.
 
 This is an alpha research project. The capture schema is versioned, but native plugin compatibility
 is tied to explicit Triton and LLVM revisions.
-
