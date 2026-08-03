@@ -22,8 +22,8 @@ class MlirExtractionTests(unittest.TestCase):
         self.assertEqual(conversion.estimated_bytes, 128 * 64 * 2)
         self.assertEqual(conversion.input_types[0].shape, (128, 64))
         self.assertEqual(conversion.input_types[0].dtype, "f16")
-        self.assertEqual(conversion.input_types[0].encoding, "#blocked")
-        self.assertEqual(conversion.result_types[0].encoding, "#dot")
+        self.assertTrue((conversion.input_types[0].encoding or "").startswith("#ttg.blocked"))
+        self.assertTrue((conversion.result_types[0].encoding or "").startswith("#ttg.dot_op"))
 
     def test_fact_ids_are_deterministic(self) -> None:
         text = (FIXTURES / "layout_candidate.mlir").read_text(encoding="utf-8")
@@ -114,6 +114,18 @@ class MlirExtractionTests(unittest.TestCase):
         self.assertEqual(facts[0].result_types, ())
         self.assertIsNone(facts[0].estimated_bytes)
 
+    def test_custom_store_records_operands_without_fabricating_a_result(self) -> None:
+        text = (FIXTURES / "triton_custom_store.mlir").read_text(encoding="utf-8")
+
+        facts = extract_mlir_facts(text)
+
+        self.assertEqual(len(facts), 1)
+        self.assertEqual(facts[0].kind, "store")
+        self.assertEqual(facts[0].operands, ("%pointer", "%value"))
+        self.assertEqual(facts[0].input_types[0].dtype, "!tt.ptr<f32>")
+        self.assertEqual(facts[0].result_types, ())
+        self.assertIsNone(facts[0].estimated_bytes)
+
     def test_multiline_dot_retains_all_operand_and_result_types(self) -> None:
         text = (FIXTURES / "triton_multiline_dot.mlir").read_text(encoding="utf-8")
 
@@ -186,6 +198,35 @@ class MlirExtractionTests(unittest.TestCase):
 
         self.assertNotEqual(compact.input_types[0].raw, spaced.input_types[0].raw)
         self.assertEqual(compact.fingerprint(), spaced.fingerprint())
+
+    def test_alias_definition_change_changes_semantic_fingerprint(self) -> None:
+        baseline = extract_mlir_facts(
+            "#layout = #ttg.blocked<{order = [1, 0]}>\n"
+            "%0 = ttg.convert_layout %arg0 : "
+            "tensor<4xf32, #layout> -> tensor<4xf32, #layout>\n"
+        )[0]
+        candidate = extract_mlir_facts(
+            "#layout = #ttg.blocked<{order = [0, 1]}>\n"
+            "%0 = ttg.convert_layout %arg0 : "
+            "tensor<4xf32, #layout> -> tensor<4xf32, #layout>\n"
+        )[0]
+
+        self.assertNotEqual(baseline.fingerprint(), candidate.fingerprint())
+
+    def test_equivalent_renamed_alias_has_same_semantic_fingerprint(self) -> None:
+        baseline = extract_mlir_facts(
+            "#layout_a = #ttg.blocked<{order = [1, 0]}>\n"
+            "%0 = ttg.convert_layout %arg0 : "
+            "tensor<4xf32, #layout_a> -> tensor<4xf32, #layout_a>\n"
+        )[0]
+        candidate = extract_mlir_facts(
+            "#layout_b = #ttg.blocked<{order=[1,0]}>\n"
+            "%0 = ttg.convert_layout %arg0 : "
+            "tensor<4xf32, #layout_b> -> tensor<4xf32, #layout_b>\n"
+        )[0]
+
+        self.assertNotEqual(baseline.input_types[0].raw, candidate.input_types[0].raw)
+        self.assertEqual(baseline.fingerprint(), candidate.fingerprint())
 
 
 if __name__ == "__main__":

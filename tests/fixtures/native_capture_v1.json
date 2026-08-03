@@ -2,9 +2,11 @@
   "facts": [
     {
       "attributes": {
+        "prime.consumers": "tt.return",
+        "prime.function": "layout_fixture",
         "prime.ir_location": "loc(\"fixture.py\":10:5)",
-        "prime.source_encoding": "#blocked0",
-        "prime.target_encoding": "#blocked1"
+        "prime.source_encoding": "#ttg.blocked<{sizePerThread = [1, 1], threadsPerWarp = [8, 4], warpsPerCTA = [1, 1], order = [1, 0]}>",
+        "prime.target_encoding": "#ttg.blocked<{sizePerThread = [1, 1], threadsPerWarp = [4, 8], warpsPerCTA = [1, 1], order = [0, 1]}>"
       },
       "classification": "unknown",
       "estimated_bytes": 1024,
@@ -12,8 +14,8 @@
       "input_types": [
         {
           "dtype": "f32",
-          "encoding": "#blocked0",
-          "raw": "tensor<16x16xf32, #blocked0>",
+          "encoding": "#ttg.blocked<{sizePerThread = [1, 1], threadsPerWarp = [8, 4], warpsPerCTA = [1, 1], order = [1, 0]}>",
+          "raw": "tensor<16x16xf32, #ttg.blocked<{sizePerThread = [1, 1], threadsPerWarp = [8, 4], warpsPerCTA = [1, 1], order = [1, 0]}>>",
           "shape": [16, 16]
         }
       ],
@@ -29,12 +31,51 @@
       "result_types": [
         {
           "dtype": "f32",
-          "encoding": "#blocked1",
-          "raw": "tensor<16x16xf32, #blocked1>",
+          "encoding": "#ttg.blocked<{sizePerThread = [1, 1], threadsPerWarp = [4, 8], warpsPerCTA = [1, 1], order = [0, 1]}>",
+          "raw": "tensor<16x16xf32, #ttg.blocked<{sizePerThread = [1, 1], threadsPerWarp = [4, 8], warpsPerCTA = [1, 1], order = [0, 1]}>>",
           "shape": [16, 16]
         }
       ],
       "results": ["%0"]
+    },
+    {
+      "attributes": {
+        "order": "array<i32: 1, 0>",
+        "prime.function": "layout_fixture",
+        "prime.ir_location": "loc(unknown)",
+        "prime.producer": "ttg.local_alloc",
+        "prime.source_encoding": "#ttg.swizzled_shared<{vec = 2, perPhase = 2, maxPhase = 4, order = [1, 0]}>, #ttg.shared_memory, mutable",
+        "prime.target_encoding": "#ttg.swizzled_shared<{vec = 2, perPhase = 2, maxPhase = 4, order = [0, 1]}>, #ttg.shared_memory, mutable"
+      },
+      "classification": "register_only",
+      "estimated_bytes": 1024,
+      "fact_id": "fact-05e73c31f8e11515b8dcfdba",
+      "input_types": [
+        {
+          "dtype": "f16",
+          "encoding": "#ttg.swizzled_shared<{vec = 2, perPhase = 2, maxPhase = 4, order = [1, 0]}>, #ttg.shared_memory, mutable",
+          "raw": "!ttg.memdesc<16x32xf16, #ttg.swizzled_shared<{vec = 2, perPhase = 2, maxPhase = 4, order = [1, 0]}>, #ttg.shared_memory, mutable>",
+          "shape": [16, 32]
+        }
+      ],
+      "kind": "layout_conversion",
+      "location": {
+        "column": 1,
+        "file": null,
+        "line": 1
+      },
+      "operands": ["%1"],
+      "operation": "ttg.memdesc_trans",
+      "ordinal": 1,
+      "result_types": [
+        {
+          "dtype": "f16",
+          "encoding": "#ttg.swizzled_shared<{vec = 2, perPhase = 2, maxPhase = 4, order = [0, 1]}>, #ttg.shared_memory, mutable",
+          "raw": "!ttg.memdesc<32x16xf16, #ttg.swizzled_shared<{vec = 2, perPhase = 2, maxPhase = 4, order = [0, 1]}>, #ttg.shared_memory, mutable>",
+          "shape": [32, 16]
+        }
+      ],
+      "results": ["%2"]
     }
   ],
   "metadata": {

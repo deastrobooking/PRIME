@@ -158,8 +158,10 @@ The observer emits the schema's five fact kinds:
 - `dot` for Triton dot operations;
 - `reduction` for reduce and scan operations.
 
-Each type records its raw MLIR spelling, shape, dtype, and encoding. Fact
-attributes retain the operation's deterministic printed attributes and add
+Each type records its raw MLIR spelling, shape, dtype, and encoding. For
+`MemDescType`, the semantic encoding also includes memory space, mutability,
+and a distinct allocation shape, matching the tail of Triton's type syntax.
+Fact attributes retain the operation's deterministic printed attributes and add
 `prime.source_encoding`, `prime.target_encoding`, and producer/consumer
 context where available.
 

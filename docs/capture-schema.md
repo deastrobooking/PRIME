@@ -47,7 +47,8 @@ Supported fact kinds in 1.0.0 are:
 
 The type records cover ranked tensors and Triton memory/tensor descriptors. Shapes may contain
 dynamic dimensions, `raw` retains the complete syntax, and `encoding` retains all layout and memory
-space parameters after the element type. `estimated_bytes` is `null` when the size cannot be
+space parameters after the element type. The text collector recursively expands attribute aliases
+in `encoding`, while `raw` preserves their original spelling. `estimated_bytes` is `null` when the size cannot be
 computed safely from known dimensions and dtype width.
 
 Classification is deliberately conservative: `register_only`, `warp_shuffle`, `shared_memory`,

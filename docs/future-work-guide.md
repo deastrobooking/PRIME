@@ -95,13 +95,18 @@ Copy into PRs when extractor behavior changes:
 | Operation | Kind | Text extracts? | Native extracts? | Text classification | Native classification | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
 | `ttg.convert_layout` | layout_conversion | yes | yes | unknown | unknown / refined when possible | primary wedge |
-| `tt.trans` / reshape / … | layout_conversion | yes | yes | unknown | register_only (native) | intentional asymmetry |
-| `tt.load` / stores / local_* | load/store | yes | yes | often unknown | shared_memory for local_* | |
+| `tt.trans` / reshape / … | layout_conversion | yes | yes | register_only | register_only | syntactic view operations |
+| `tt.load` / stores / local_* | load/store | yes | yes | shared_memory for local_* | shared_memory for local_* | tensor memory remains unclassified |
 | `tt.dot` / scaled / wgmma | dot | yes | yes | n/a | n/a | |
 | `tt.reduce` / `tt.scan` | reduction | yes | yes | n/a | n/a | |
 | everything else | — | no | no | — | — | must not crash |
 
 **Policy:** analysis may compare captures from different sources, but causal write-ups must state extractor class. Prefer native vs native for compiler regressions.
+
+Parity does not mean byte-identical facts or identical whole-fact fingerprints. It means the shared subset
+agrees on operation/kind, shaped-type semantic payloads, supported classifications, and estimates when the
+text syntax exposes enough type information. Native-only `prime.*` producer/consumer and IR-location
+attributes are intentionally richer evidence.
 
 ## 4. Working on comparison and reports
 

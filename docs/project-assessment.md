@@ -22,7 +22,9 @@ The main risk is **scope creep into generic profiling or auto-rewrite** before t
 
 - Normalized `Capture` is the right boundary between collectors and analysis.
 - Immutable domain objects, canonical JSON, strict unknown-field rejection, and versioned schema are production-minded for a research tool.
-- Structural fact identity (semantic fields + ordinals, not ephemeral SSA names) is the correct comparison model for IR diffs.
+- Structural fact identity uses normalized semantic fields rather than ephemeral SSA names,
+  artifact positions, or global ordinals; exact semantic matches are aligned before same-source
+  occurrences are paired.
 - Presentation (`report.py`), comparison (`analysis.py`), I/O (`serialization.py` / CLI), and extraction (`mlir.py` / C++) are separated cleanly.
 - Profiler philosophy is correct: activity tracing vs deep counters must stay distinct modes.
 
@@ -70,13 +72,13 @@ Metrics can attach to facts, but there is little structure for:
 
 Without this, diffs can look authoritative while mixing incomparable runs.
 
-### 3. Text extractor vs native observer parity is underspecified operationally
+### 3. Text extractor vs native observer parity is not yet verified in CI
 
-Both claim schema 1.0.0, but classification strength and attribute richness differ by design. Missing:
+Both emit schema 1.0.0, while classification strength and attribute richness differ by design. The
+future-work guide now publishes the shared parity subset and the reporting policy. Still missing:
 
-- a published **parity matrix** (ops, fields, classification expectations)
 - CI fixture that round-trips the same reduced IR through both paths where native is available
-- explicit “do not mix sources in one causal claim without noting extractor class” guidance in reports
+- an additive `extractor_class` field so reports do not have to infer text vs native from `source`
 
 ### 4. Live integration path is documented but not productized
 
@@ -111,7 +113,8 @@ That is fine for v0.1; it is the natural Phase 2 analysis layer **after** bundle
 
 - Default tests do not exercise the native plugin.
 - macOS can build with dynamic lookup notes, but Triton officially targets Linux for the extension workflow.
-- No documented CI job matrix (stdlib unittest always; native optional; GPU never required for merge).
+- Python 3.9, 3.11, and 3.13 run in CI; there is no native-plugin CI tier yet.
+- The intended merge policy for optional native and GPU checks is not documented yet.
 
 ## Risks to manage
 

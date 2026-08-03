@@ -77,8 +77,8 @@ counters can serialize or replay work. It reports correlations as evidence; a ca
 claim still requires a controlled, correctness-checked experiment.
 
 Read [the architecture](docs/architecture.md), [the research landscape](docs/research-landscape.md),
-and [the experiment protocol](docs/experiment-protocol.md) before extending collectors or adding
-automatic recommendations.
+[the experiment protocol](docs/experiment-protocol.md), and [the ordered todo list](docs/todo.md) before
+extending collectors or adding automatic recommendations.
 
 ## Status
 

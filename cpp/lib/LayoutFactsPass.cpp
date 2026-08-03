@@ -9,6 +9,7 @@
 #include "mlir/IR/SymbolTable.h"
 #include "mlir/Pass/Pass.h"
 
+#include "triton/Dialect/TritonGPU/IR/Types.h"
 #include "triton/Version.h"
 
 #include "llvm/ADT/SmallVector.h"
@@ -143,6 +144,50 @@ static std::optional<int64_t> estimateBytes(Type type) {
   return static_cast<int64_t>(bytes);
 }
 
+static std::string encodingFor(Type type) {
+  if (auto tensor = dyn_cast<RankedTensorType>(type)) {
+    if (Attribute layout = tensor.getEncoding())
+      return printAttribute(layout);
+    return {};
+  }
+
+  auto descriptor = dyn_cast<gpu::MemDescType>(type);
+  if (!descriptor)
+    return {};
+
+  // A MemDescType's semantics are not fully represented by getEncoding():
+  // memory space, mutability, and a distinct allocation shape can all change
+  // lowering behavior. Keep the same comma-separated tail emitted by the
+  // dialect's type printer so native and text shaped-type payloads align.
+  std::string storage;
+  llvm::raw_string_ostream os(storage);
+  bool hasComponent = false;
+  const auto append = [&](llvm::StringRef value) {
+    if (hasComponent)
+      os << ", ";
+    os << value;
+    hasComponent = true;
+  };
+  if (Attribute layout = descriptor.getEncoding())
+    append(printAttribute(layout));
+  if (Attribute memorySpace = descriptor.getMemorySpace())
+    append(printAttribute(memorySpace));
+  if (descriptor.getMutableMemory())
+    append("mutable");
+  if (descriptor.getAllocShape() != descriptor.getShape()) {
+    std::string allocationShape;
+    llvm::raw_string_ostream shapeStream(allocationShape);
+    for (auto [index, dimension] :
+         llvm::enumerate(descriptor.getAllocShape())) {
+      if (index != 0)
+        shapeStream << 'x';
+      shapeStream << dimension;
+    }
+    append(allocationShape);
+  }
+  return storage;
+}
+
 static llvm::json::Object describeType(Type type) {
   llvm::json::Array shape;
   std::string dtype = printType(type);
@@ -159,10 +204,8 @@ static llvm::json::Object describeType(Type type) {
       }
     }
   }
-  if (auto tensor = dyn_cast<RankedTensorType>(type)) {
-    if (Attribute layout = tensor.getEncoding())
-      encoding = printAttribute(layout);
-  }
+  if (std::string layout = encodingFor(type); !layout.empty())
+    encoding = std::move(layout);
 
   llvm::json::Object result;
   result["raw"] = printType(type);
@@ -183,13 +226,6 @@ static std::optional<int64_t> estimateOperationBytes(Operation *operation) {
     if (auto bytes = estimateBytes(operand.getType()))
       return bytes;
   return std::nullopt;
-}
-
-static std::string encodingFor(Type type) {
-  auto tensor = dyn_cast<RankedTensorType>(type);
-  if (!tensor || !tensor.getEncoding())
-    return {};
-  return printAttribute(tensor.getEncoding());
 }
 
 static bool containsSharedEncoding(llvm::StringRef encoding) {

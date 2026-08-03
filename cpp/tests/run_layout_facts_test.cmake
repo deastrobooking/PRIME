@@ -31,8 +31,8 @@ if(_json_error OR NOT _schema STREQUAL "1.0.0")
   message(FATAL_ERROR "Unexpected schema_version: ${_schema}; ${_json_error}")
 endif()
 string(JSON _facts_length LENGTH "${_json}" facts)
-if(NOT _facts_length EQUAL 1)
-  message(FATAL_ERROR "Expected one fact, found ${_facts_length}")
+if(NOT _facts_length EQUAL 2)
+  message(FATAL_ERROR "Expected two facts, found ${_facts_length}")
 endif()
 string(JSON _operation GET "${_json}" facts 0 operation)
 string(JSON _kind GET "${_json}" facts 0 kind)
@@ -60,6 +60,23 @@ if(NOT _capture_id STREQUAL "capture-5956b8d6de678a10f885e62c" OR
    NOT _fact_id STREQUAL "fact-2fab9a6af1874af34d6476be")
   message(FATAL_ERROR
     "IDs do not match PRIME canonical hashing: ${_capture_id}, ${_fact_id}")
+endif()
+
+# Descriptor semantics must survive native extraction. In particular, two
+# memdescs with the same shape and element type but different layouts must not
+# collapse to the same Python-side semantic fingerprint.
+string(JSON _descriptor_operation GET "${_json}" facts 1 operation)
+string(JSON _descriptor_fact_id GET "${_json}" facts 1 fact_id)
+string(JSON _descriptor_classification GET "${_json}" facts 1 classification)
+string(JSON _descriptor_input_encoding GET "${_json}" facts 1 input_types 0 encoding)
+string(JSON _descriptor_result_encoding GET "${_json}" facts 1 result_types 0 encoding)
+if(NOT _descriptor_operation STREQUAL "ttg.memdesc_trans" OR
+   NOT _descriptor_fact_id STREQUAL "fact-05e73c31f8e11515b8dcfdba" OR
+   NOT _descriptor_classification STREQUAL "register_only" OR
+   NOT _descriptor_input_encoding MATCHES "order = \\[1, 0\\].*shared_memory.*mutable" OR
+   NOT _descriptor_result_encoding MATCHES "order = \\[0, 1\\].*shared_memory.*mutable" OR
+   _descriptor_input_encoding STREQUAL _descriptor_result_encoding)
+  message(FATAL_ERROR "Descriptor layouts were not preserved:\n${_json}")
 endif()
 
 # The pass must fail before writing a schema-invalid capture. This exercises

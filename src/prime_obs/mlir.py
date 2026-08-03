@@ -78,6 +78,10 @@ _NAMED_PROPERTY_PATTERN = re.compile(
     r"\b(?P<name>evictionPolicy|cacheModifier|isVolatile)\s*=\s*"
     r"(?P<value>[A-Za-z_][A-Za-z0-9_.-]*)"
 )
+_ATTRIBUTE_ALIAS_PATTERN = re.compile(
+    r"^[ \t]*#(?P<alias>[A-Za-z_][A-Za-z0-9_.$-]*)[ \t]*=[ \t]*(?P<value>.*)$"
+)
+_ALIAS_REFERENCE_PATTERN = re.compile(r"#[A-Za-z_][A-Za-z0-9_.$-]*")
 _SHA256_PATTERN = re.compile(r"[0-9a-f]{64}")
 _LOCATION_ALIAS_PATTERN = re.compile(
     r'#(?P<alias>[A-Za-z0-9_.$-]+)\s*=\s*loc\('
@@ -198,7 +202,7 @@ def _iter_statements(text: str) -> Iterator[_Statement]:
             or combined.rstrip().endswith((":", "->", ",", "*", "\\"))
             or (
                 line_index + 1 < len(lines)
-                and lines[line_index + 1].lstrip().startswith(("->", "*"))
+                and lines[line_index + 1].lstrip().startswith((":", "->", "*"))
             )
         ) and line_index + 1 < len(lines):
             line_index += 1
@@ -233,6 +237,52 @@ def _location_aliases(text: str) -> Dict[str, SourceLocation]:
             column=max(1, int(match.group("column"))),
         )
     return aliases
+
+
+def _attribute_aliases(text: str) -> Dict[str, str]:
+    """Collect and recursively expand top-level MLIR attribute aliases."""
+
+    definitions: Dict[str, str] = {}
+    lines = text.splitlines()
+    line_index = 0
+    while line_index < len(lines):
+        match = _ATTRIBUTE_ALIAS_PATTERN.match(lines[line_index])
+        if match is None:
+            line_index += 1
+            continue
+        fragments = [match.group("value").strip()]
+        while _delimiter_depth("\n".join(fragments)) > 0 and line_index + 1 < len(lines):
+            line_index += 1
+            fragments.append(lines[line_index].strip())
+        value = "\n".join(fragments).strip()
+        if not value.startswith("loc("):
+            definitions["#" + match.group("alias")] = value
+        line_index += 1
+
+    resolved: Dict[str, str] = {}
+
+    def resolve(alias: str, active: Tuple[str, ...] = ()) -> str:
+        if alias in resolved:
+            return resolved[alias]
+        if alias in active or alias not in definitions:
+            return alias
+        value = _ALIAS_REFERENCE_PATTERN.sub(
+            lambda match: resolve(match.group(0), active + (alias,)),
+            definitions[alias],
+        )
+        resolved[alias] = value
+        return value
+
+    for alias in definitions:
+        resolve(alias)
+    return resolved
+
+
+def _resolve_aliases(value: str, aliases: Dict[str, str]) -> str:
+    return _ALIAS_REFERENCE_PATTERN.sub(
+        lambda match: aliases.get(match.group(0), match.group(0)),
+        value,
+    )
 
 
 def _statement_location(
@@ -465,7 +515,11 @@ def _top_level_braces(text: str, start: int, end: int) -> Optional[Tuple[int, in
     return None
 
 
-def _attributes(statement: _Statement, type_start: int) -> Tuple[Attribute, ...]:
+def _attributes(
+    statement: _Statement,
+    type_start: int,
+    aliases: Dict[str, str],
+) -> Tuple[Attribute, ...]:
     search_end = type_start if type_start >= 0 else len(statement.text)
     values: Dict[str, str] = {}
     syntax_start = statement.operation_offset + len(statement.operation)
@@ -485,7 +539,10 @@ def _attributes(statement: _Statement, type_start: int) -> Tuple[Attribute, ...]
     property_region = statement.text[statement.operation_offset:search_end]
     for match in _NAMED_PROPERTY_PATTERN.finditer(property_region):
         values[match.group("name")] = match.group("value")
-    return tuple(Attribute(name=name, value=values[name]) for name in sorted(values))
+    return tuple(
+        Attribute(name=name, value=_resolve_aliases(values[name], aliases))
+        for name in sorted(values)
+    )
 
 
 def _operands(statement: _Statement, type_start: int) -> Tuple[str, ...]:
@@ -560,12 +617,29 @@ def _extract_fact(
     *,
     ordinal: int,
     digest: str,
-    aliases: Dict[str, SourceLocation],
+    location_aliases: Dict[str, SourceLocation],
+    attribute_aliases: Dict[str, str],
 ) -> LayoutFact:
-    location = _statement_location(statement, aliases)
+    location = _statement_location(statement, location_aliases)
     results = _results(statement)
 
-    spans = _shaped_type_spans(statement.text)
+    spans = tuple(
+        (
+            start,
+            end,
+            TensorType(
+                raw=value.raw,
+                shape=value.shape,
+                dtype=value.dtype,
+                encoding=(
+                    None
+                    if value.encoding is None
+                    else _resolve_aliases(value.encoding, attribute_aliases)
+                ),
+            ),
+        )
+        for start, end, value in _shaped_type_spans(statement.text)
+    )
     arrow = statement.text.find("->", statement.operation_offset)
     if arrow >= 0:
         input_types = tuple(item[2] for item in spans if item[0] < arrow)
@@ -607,7 +681,7 @@ def _extract_fact(
         operands=operands,
         input_types=input_types,
         result_types=result_types,
-        attributes=_attributes(statement, type_start),
+        attributes=_attributes(statement, type_start, attribute_aliases),
         estimated_bytes=estimated_bytes,
         classification=_classification(statement.operation),
     )
@@ -626,13 +700,15 @@ def extract_mlir_facts(
     if _SHA256_PATTERN.fullmatch(digest) is None:
         raise ValidationError("artifact digest must be a lowercase SHA-256")
     stripped = _remove_comments(text)
-    aliases = _location_aliases(stripped)
+    location_aliases = _location_aliases(stripped)
+    attribute_aliases = _attribute_aliases(stripped)
     return tuple(
         _extract_fact(
             statement,
             ordinal=ordinal,
             digest=digest,
-            aliases=aliases,
+            location_aliases=location_aliases,
+            attribute_aliases=attribute_aliases,
         )
         for ordinal, statement in enumerate(_iter_statements(stripped))
     )
